@@ -4,8 +4,9 @@ Web Search Tool - Search the web using multiple providers.
 Supports:
 - Google Custom Search API (GOOGLE_API_KEY + GOOGLE_CSE_ID)
 - Brave Search API (BRAVE_SEARCH_API_KEY)
+- DuckDuckGo (no API key required)
 
-Auto-detection: If provider="auto", tries Brave first (backward compatible), then Google.
+Auto-detection: If provider="auto", tries Brave, then Google, then DuckDuckGo.
 """
 
 from __future__ import annotations
@@ -121,6 +122,44 @@ def register_tools(
             "provider": "brave",
         }
 
+    def _search_duckduckgo(
+        query: str,
+        num_results: int,
+        region: str = "wt-wt",
+    ) -> dict:
+        """Execute search using DuckDuckGo (no API key required)."""
+        try:
+            from duckduckgo_search import DDGS
+        except ImportError:
+            return {"error": "duckduckgo-search library not installed. Install with: pip install duckduckgo-search"}
+
+        try:
+            ddgs = DDGS()
+            search_results = ddgs.text(
+                keywords=query,
+                region=region,
+                max_results=num_results,
+            )
+
+            results = []
+            for item in search_results:
+                results.append(
+                    {
+                        "title": item.get("title", ""),
+                        "url": item.get("href", ""),
+                        "snippet": item.get("body", ""),
+                    }
+                )
+
+            return {
+                "query": query,
+                "results": results,
+                "total": len(results),
+                "provider": "duckduckgo",
+            }
+        except Exception as e:
+            return {"error": f"DuckDuckGo search failed: {str(e)}"}
+
     def _get_credentials() -> dict:
         """Get available search credentials."""
         if credentials is not None:
@@ -141,22 +180,23 @@ def register_tools(
         num_results: int = 10,
         country: str = "us",
         language: str = "en",
-        provider: Literal["auto", "google", "brave"] = "auto",
+        provider: Literal["auto", "google", "brave", "duckduckgo"] = "auto",
     ) -> dict:
         """
         Search the web for information.
 
         Supports multiple search providers:
-        - "auto": Tries Brave first (backward compatible), then Google
+        - "auto": Tries Brave, then Google, then DuckDuckGo (no API key fallback)
         - "google": Use Google Custom Search API (requires GOOGLE_API_KEY + GOOGLE_CSE_ID)
         - "brave": Use Brave Search API (requires BRAVE_SEARCH_API_KEY)
+        - "duckduckgo": Use DuckDuckGo search (no API key required)
 
         Args:
             query: The search query (1-500 chars)
-            num_results: Number of results to return (1-20 for Brave, 1-10 for Google)
+            num_results: Number of results to return (1-20 for Brave, 1-10 for Google, up to 50 for DuckDuckGo)
             country: Country code for localized results (us, id, uk, de, etc.)
             language: Language code for results (en, id, etc.) - Google only
-            provider: Search provider to use ("auto", "google", "brave")
+            provider: Search provider to use ("auto", "google", "brave", "duckduckgo")
 
         Returns:
             Dict with search results, total count, and provider used
@@ -192,7 +232,12 @@ def register_tools(
                     }
                 return _search_brave(query, num_results, country, creds["brave_api_key"])
 
-            else:  # auto - try Brave first for backward compatibility
+            elif provider == "duckduckgo":
+                # DuckDuckGo uses region format (e.g., "us-en" for US English)
+                region = f"{country}-{language}"
+                return _search_duckduckgo(query, num_results, region)
+
+            else:  # auto - try Brave, then Google, then DuckDuckGo as fallback
                 if brave_available:
                     return _search_brave(query, num_results, country, creds["brave_api_key"])
                 elif google_available:
@@ -205,10 +250,9 @@ def register_tools(
                         creds["google_cse_id"],
                     )
                 else:
-                    return {
-                        "error": "No search credentials configured",
-                        "help": "Set either GOOGLE_API_KEY+GOOGLE_CSE_ID or BRAVE_SEARCH_API_KEY",
-                    }
+                    # DuckDuckGo as no-API-key fallback
+                    region = f"{country}-{language}"
+                    return _search_duckduckgo(query, num_results, region)
 
         except httpx.TimeoutException:
             return {"error": "Search request timed out"}

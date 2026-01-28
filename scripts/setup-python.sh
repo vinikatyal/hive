@@ -60,6 +60,18 @@ fi
 echo -e "${GREEN}✓${NC} Python version check passed"
 echo ""
 
+# Check if already in a virtual environment
+if [ -z "$VIRTUAL_ENV" ]; then
+    echo "Creating Python virtual environment..."
+    $PYTHON_CMD -m venv venv
+    echo -e "${GREEN}✓${NC} Virtual environment created"
+    echo ""
+    echo "Activating virtual environment..."
+    source venv/bin/activate
+    echo -e "${GREEN}✓${NC} Virtual environment activated"
+    echo ""
+fi
+
 # Check for pip
 if ! $PYTHON_CMD -m pip --version &> /dev/null; then
     echo -e "${RED}Error: pip is not installed${NC}"

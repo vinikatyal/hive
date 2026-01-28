@@ -1,0 +1,54 @@
+name: GTM News Agent
+
+on:
+  schedule:
+    # Run daily at 9 AM UTC
+    - cron: '0 9 * * *'
+  workflow_dispatch: # Allow manual runs
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install -e core/
+          pip install -e tools/
+          pip install duckduckgo-search
+
+      - name: Run GTM Agent
+        env:
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+        run: |
+          cd exports/gtm_news_agent
+          PYTHONPATH=../../core:. python -m gtm_news_agent run --companies "OpenAI,Anthropic,Microsoft,Snowflake"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v3
+        with:
+          name: gtm-digest
+          path: ~/.hive/workdir/workspaces/**/gtm_digest*.md
+          retention-days: 30
+
+      - name: Send to email (optional)
+        if: success()
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          username: ${{ secrets.EMAIL_USERNAME }}
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: Daily GTM Intelligence Digest
+          to: your-email@example.com
+          from: GTM Agent
+          body: GTM digest generated successfully
+          attachments: ~/.hive/workdir/workspaces/**/gtm_digest*.md
